@@ -1,0 +1,58 @@
+Qwen3-TTS Studio 源码（studio 程序主体）
+========================================
+
+这是 Qwen3-TTS Studio 便携版的程序主体源码，Python + PySide6。
+
+文件说明
+--------
+main.py             主窗口、导航、主题切换入口
+pages.py            七个页面：声音设计 / 语音克隆 / 声音预设 / 精品音色 / 模型 / 作品库 / 设置
+widgets.py          自定义控件（卡片、胶囊标签、滑块等）
+theme.py            深色 / 明亮双主题样式表
+engine.py           推理引擎封装，负责调用 Qwen3-TTS 生成语音
+model_download.py   模型在线下载：多线路切换、断点续传、取消
+refaudio.py         参考音频处理（截取、重采样、时长）
+voices.py           声音预设库读写（voice.json + 音频副本）
+voices_ui.py        声音预设界面
+i18n.py             五种界面语言文案（中 / 英 / 韩 / 日 / 俄）
+monitor.py          显存与系统资源监控
+durcache.py         音频时长缓存
+run_app.py          启动入口
+assets/             图标等界面资源
+preview_samples/    官方音色试听样本（7 个 wav）
+
+本包没有包含
+------------
+runtime\            内置 Python 环境（8.5 GB），跑源码不需要它
+QwenTTS.exe         启动器（PyInstaller 打包的单文件 exe，独立于本源码）
+models\             语音模型，需自行下载
+config.json         运行配置，首次运行自动生成
+*.log               运行日志
+__pycache__         字节码缓存
+
+怎么运行
+--------
+最省事的办法是用便携版自带的 runtime（不装任何东西）：
+
+    runtime\python\python.exe studio\run_app.py
+
+也可以自己装依赖。需要 Python 3.12 与以下包：
+
+    pip install PySide6 torch transformers soundfile numpy
+
+模型放到 models\ 下，三个文件夹：
+
+    models\Qwen3-TTS-12Hz-1.7B-VoiceDesign    声音设计
+    models\Qwen3-TTS-12Hz-1.7B-Base           语音克隆
+    models\Qwen3-TTS-12Hz-1.7B-CustomVoice    精品音色
+
+文件夹名可以随意改，程序读取 config.json 里的 tts_model_type 自动识别。
+
+无显卡时可用 CPU 推理，启动前设置环境变量：
+
+    set QWENTTS_DEVICE=cpu
+
+注意
+----
+本源码为 Qwen3-TTS Studio 的程序主体，模型权重与第三方组件（Qt/PySide6、PyTorch、
+Transformers 等）各自遵循其原始许可，商用或再分发前请自行确认许可条款。
