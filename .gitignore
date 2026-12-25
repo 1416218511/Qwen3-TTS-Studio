@@ -11,3 +11,14 @@ runtime/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 本机追加：个人数据与开发中间产物
+studio/queue.json
+studio/queue.json.bak
+studio/queue.json.before_restore
+studio/dur_cache.json
+studio/wave_cache.json
+studio/cache/
+studio/voices/
+dev_scripts/
+打包说明.txt
