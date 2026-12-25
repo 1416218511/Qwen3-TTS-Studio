@@ -84,10 +84,16 @@ def save() -> None:
 
 
 def prune(keep_paths) -> None:
-    """删掉已经不存在的文件记录，防止缓存无限增长。"""
+    """删掉已经不存在的文件记录，防止缓存无限增长。
+
+    注意：后台探测线程也在往里写，所以先加锁取一份键快照再筛，
+    不能直接迭代原字典（会 RuntimeError: dictionary changed size）。
+    """
     alive = {_norm(p) for p in keep_paths}
     d = _load()
-    dead = [k for k in d if k not in alive and not os.path.exists(k)]
+    with _lock:
+        keys = list(d.keys())
+    dead = [k for k in keys if k not in alive and not os.path.exists(k)]
     if dead:
         with _lock:
             for k in dead:

@@ -80,6 +80,13 @@ class Voice:
         self.blob_dir = blob_dir
         self.created = float(data.get("created", 0))
         self.updated = float(data.get("updated", self.created))
+        # 固化附加信息：来源模式 / 采样种子 / 质量档（老的档案可能没有）
+        self.source: str = str(data.get("source") or "")
+        try:
+            self.seed = int(data.get("seed") or 0)
+        except (TypeError, ValueError):
+            self.seed = 0
+        self.quality: str = str(data.get("quality") or "")
         self.samples = [Sample(s.get("file", ""), s.get("text", ""), s.get("sec", 0))
                         for s in data.get("samples", []) if s.get("file")]
         self.main = data.get("main") or (self.samples[0].file if self.samples else "")
@@ -122,9 +129,17 @@ class Voice:
         return self.desc.strip() or (self.main_sample.text.strip()[:28] if self.main_sample else "")
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "name": self.name, "desc": self.desc, "lang": self.lang,
-                "created": self.created, "updated": self.updated, "main": self.main,
-                "samples": [s.to_dict() for s in self.samples]}
+        d = {"id": self.id, "name": self.name, "desc": self.desc, "lang": self.lang,
+             "created": self.created, "updated": self.updated, "main": self.main,
+             "samples": [s.to_dict() for s in self.samples]}
+        # 编辑后不能把固化的来源/种子/质量档弄丢
+        if self.source:
+            d["source"] = self.source
+        if self.seed:
+            d["seed"] = self.seed
+        if self.quality:
+            d["quality"] = self.quality
+        return d
 
 
 # ---------------------------------------------------------------- 库

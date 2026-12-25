@@ -24,6 +24,7 @@ from .engine import log, probe_duration
 from .theme import C, THEME_SIGNAL
 from .widgets import (PLAYER, RECORDER, Card, RangeBar, Waveform, fmt_time,
                       glyph_icon, icon_button, label)
+from .i18n import t
 
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac", ".wma", ".opus"}
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts", ".wmv"}
@@ -239,8 +240,8 @@ class RefAudioBox(Card):
 
         head = QHBoxLayout()
         head.setSpacing(8)
-        head.addWidget(label("参考音频", "label"))
-        self.lb_file = label("尚未选择", "tiny")
+        head.addWidget(label(t("参考音频"), "cardTitle"))
+        self.lb_file = label(t("尚未选择"), "tiny")
         head.addWidget(self.lb_file, 1)
         self.lb_tag = label("", "pillAccent")
         self.lb_tag.hide()
@@ -269,7 +270,7 @@ class RefAudioBox(Card):
         row = QHBoxLayout(self.ctrl)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(7)
-        self.btn_play = icon_button("play", C["sub"], 14, "试听参考音频")
+        self.btn_play = icon_button("play", C["sub"], 14, t("试听参考音频"))
         self.btn_play.setFixedSize(30, 26)
         self.btn_play.setEnabled(False)
         self.btn_play.clicked.connect(self._toggle_play)
@@ -296,7 +297,7 @@ class RefAudioBox(Card):
         rv.setSpacing(2)
         rrow = QHBoxLayout()
         rrow.setSpacing(6)
-        rrow.addWidget(label("截取范围", "label"))
+        rrow.addWidget(label(t("截取范围"), "label"))
         self.ed_a = QLineEdit()
         self.ed_a.setFixedWidth(92)
         self.ed_a.setAlignment(Qt.AlignCenter)
@@ -305,7 +306,7 @@ class RefAudioBox(Card):
         self.ed_b.setFixedWidth(92)
         self.ed_b.setAlignment(Qt.AlignCenter)
         self.ed_b.setPlaceholderText("00:00")
-        self.btn_all = QPushButton("全片")
+        self.btn_all = QPushButton(t("全片"))
         self.btn_all.setObjectName("link")
         self.btn_all.setCursor(Qt.PointingHandCursor)
         rrow.addWidget(self.ed_a)
@@ -330,23 +331,23 @@ class RefAudioBox(Card):
         # 文件 / 录音 / 清除
         brow = QHBoxLayout()
         brow.setSpacing(7)
-        self.btn_pick = QPushButton("选择文件")
+        self.btn_pick = QPushButton(t("选择文件"))
         self.btn_pick.setObjectName("ghost")
         self.btn_pick.setCursor(Qt.PointingHandCursor)
         self.btn_pick.clicked.connect(self._pick)
         brow.addWidget(self.btn_pick)
 
-        self.btn_rec = QPushButton("录音")
+        self.btn_rec = QPushButton(t("录音"))
         self.btn_rec.setObjectName("record")
         self.btn_rec.setCheckable(True)
         self.btn_rec.setCursor(Qt.PointingHandCursor)
         self.btn_rec.clicked.connect(self._toggle_rec)
         if not RECORDER.available:
             self.btn_rec.setEnabled(False)
-            self.btn_rec.setToolTip("未检测到麦克风设备")
+            self.btn_rec.setToolTip(t("未检测到麦克风设备"))
         brow.addWidget(self.btn_rec)
         brow.addStretch(1)
-        self.btn_clear = QPushButton("取消选择")
+        self.btn_clear = QPushButton(t("取消选择"))
         self.btn_clear.setObjectName("link")
         self.btn_clear.setCursor(Qt.PointingHandCursor)
         self.btn_clear.clicked.connect(self.clear_file)
@@ -354,7 +355,7 @@ class RefAudioBox(Card):
         brow.addWidget(self.btn_clear)
         self.box.addLayout(brow)
 
-        self.lb_hint = label("支持 wav / mp3 / flac / m4a / ogg / aac，视频 mp4 / mov / mkv 自动抽音轨", "hint")
+        self.lb_hint = label(t("支持 wav / mp3 / flac / m4a / ogg / aac，视频 mp4 / mov / mkv 自动抽音轨"), "hint")
         self.lb_hint.setWordWrap(True)
         self.box.addWidget(self.lb_hint)
 
@@ -402,11 +403,11 @@ class RefAudioBox(Card):
             self._frame_worker.halt()
             self._frame_worker.wait(500)
             self._frame_worker = None
-        self.lb_dur.setText("正在抽音轨…" if is_video else "正在读取…")
+        self.lb_dur.setText(t("正在抽音轨…") if is_video else t("正在读取…"))
         self.wave.set_audio(None)
-        self.wave.set_placeholder("正在抽音轨…" if is_video else "正在读取音频…")
-        self.lb_hint.setText("视频已导入，正在抽取画面和音轨…" if is_video
-                             else "正在准备波形和试听…")
+        self.wave.set_placeholder(t("正在抽音轨…") if is_video else t("正在读取音频…"))
+        self.lb_hint.setText(t("视频已导入，正在抽取画面和音轨…") if is_video
+                             else t("正在准备波形和试听…"))
         self.ctrl.hide()
         self.range_box.hide()
         self.btn_play.setEnabled(False)
@@ -419,7 +420,7 @@ class RefAudioBox(Card):
             self.setMinimumHeight(380)
             self.stack.setCurrentWidget(self.poster_lb)
             self.poster_lb.clear()
-            self.poster_lb.setText("正在抽取视频画面…")
+            self.poster_lb.setText(t("正在抽取视频画面…"))
             self._frame_worker = VideoFrameWorker(str(path), parent=self)
             self._frame_worker.ready.connect(self._on_video_frame)
             self._frame_worker.start()
@@ -455,7 +456,7 @@ class RefAudioBox(Card):
         self.a, self.b = 0.0, self._duration
         self.wave.set_audio(wav)
         self.wave.set_position(0.0)
-        self.wave.set_placeholder("尚未生成音频")
+        self.wave.set_placeholder(t("尚未生成音频"))
         if self.is_video:
             self.stack.setFixedHeight(150)
             self.setMinimumHeight(380)
@@ -475,12 +476,13 @@ class RefAudioBox(Card):
         self.range_box.show()
 
         ext = Path(src).suffix.lower().lstrip(".").upper()
-        kind = "视频" if Path(src).suffix.lower() in VIDEO_EXTS else "音频"
-        self.lb_dur.setText(f"{kind} · {ext} · {self._duration:.1f} 秒")
+        kind = t("视频") if Path(src).suffix.lower() in VIDEO_EXTS else t("音频")
+        self.lb_dur.setText(t("{a} · {b} · {c} 秒", a=t(kind), b=ext,
+                              c=f"{self._duration:.1f}"))
         self.lb_hint.setText(
             self._sub_override
-            or ("已从视频抽取音轨；拖范围手柄会同步显示对应画面" if kind == "视频"
-                else "点播放试听；拖动范围条截取需要克隆的那一段")
+            or (t("已从视频抽取音轨；拖范围手柄会同步显示对应画面") if kind == "视频"
+                else t("点播放试听；拖动范围条截取需要克隆的那一段"))
         )
         self._sync_player()
 
@@ -498,8 +500,8 @@ class RefAudioBox(Card):
             self.stack.setFixedHeight(76)
             self.setMinimumHeight(0)
             self.stack.setCurrentWidget(self.wave)
-        self.lb_dur.setText("读取失败")
-        self.lb_hint.setText(f"读取失败：{err[:90]}")
+        self.lb_dur.setText(t("读取失败"))
+        self.lb_hint.setText(t("读取失败：{a}", a=err[:90]))
         self.ctrl.hide()
         self.range_box.hide()
         self.btn_play.setEnabled(False)
@@ -508,7 +510,7 @@ class RefAudioBox(Card):
     def _on_video_frame(self, data):
         if not self.is_video or data is None:
             if data is None and self.is_video:
-                self.poster_lb.setText("这个视频抽不出画面，声音仍可试听")
+                self.poster_lb.setText(t("这个视频抽不出画面，声音仍可试听"))
             return
         raw, w, h = data
         self._poster_img = QImage(raw, w, h, w * 3, QImage.Format_RGB888).copy()
@@ -537,13 +539,13 @@ class RefAudioBox(Card):
         if self._poster_img is not None:
             self._apply_poster()
         else:
-            self.poster_lb.setText("正在定位画面…")
+            self.poster_lb.setText(t("正在定位画面…"))
         self._request_video_frame(sec)
 
     # ------------------------------------------------------------- 声音预设
     def set_tag(self, voice_name: Optional[str]):
         if voice_name:
-            self.lb_tag.setText(f"使用中 · {voice_name}")
+            self.lb_tag.setText(t("使用中 · {a}", a=voice_name))
             self.lb_tag.show()
         else:
             self.lb_tag.clear()
@@ -566,10 +568,10 @@ class RefAudioBox(Card):
         self.a = self.b = 0.0
         self._display_name = None
         self._sub_override = None
-        self.lb_file.setText("尚未选择")
+        self.lb_file.setText(t("尚未选择"))
         self.lb_file.setToolTip("")
         self.lb_dur.setText("")
-        self.lb_hint.setText("支持 wav / mp3 / flac / m4a / ogg / aac，视频 mp4 / mov / mkv 自动抽音轨")
+        self.lb_hint.setText(t("支持 wav / mp3 / flac / m4a / ogg / aac，视频 mp4 / mov / mkv 自动抽音轨"))
         self.wave.set_audio(None)
         self.wave.set_placeholder("拖入音频或视频，或点下方「选择文件」")
         self.wave.set_position(0.0)
@@ -593,29 +595,29 @@ class RefAudioBox(Card):
         if checked:
             if not RECORDER.start():
                 self.btn_rec.setChecked(False)
-                self.lb_hint.setText("录音启动失败，请检查麦克风")
+                self.lb_hint.setText(t("录音启动失败，请检查麦克风"))
                 return
-            self.btn_rec.setText("停止录音")
+            self.btn_rec.setText(t("停止录音"))
             self._rec_timer.start()
         else:
             path = RECORDER.stop(self.inbox_dir)
             self._rec_timer.stop()
-            self.btn_rec.setText("录音")
+            self.btn_rec.setText(t("录音"))
             if path:
                 self.set_file(path, display=f"录音 · {Path(path).name}")
-                self.lb_hint.setText(f"已录制 {probe_duration(path):.1f} 秒，可截取其中一段")
+                self.lb_hint.setText(t("已录制 {a} 秒，可截取其中一段", a=f"{probe_duration(path):.1f}"))
             else:
-                self.lb_hint.setText("没有录到声音")
+                self.lb_hint.setText(t("没有录到声音"))
 
     def _rec_tick(self):
-        self.lb_hint.setText(f"录音中… {RECORDER.elapsed():.1f}s（再次点击结束）")
+        self.lb_hint.setText(t("录音中… {a}s（再次点击结束）", a=f"{RECORDER.elapsed():.1f}"))
 
     # ------------------------------------------------------------- 范围
     def _sync_range_texts(self):
         self.ed_a.setText(clock_exact(self.a))
         self.ed_b.setText(clock_exact(self.b))
         span = max(0.0, self.b - self.a)
-        self.lb_range.setText(f"共 {clock_exact(span)}")
+        self.lb_range.setText(t("共 {a}", a=clock_exact(span)))
 
     def _on_bar(self, a: float, b: float):
         self.a, self.b = a, b
@@ -704,7 +706,7 @@ class RefAudioBox(Card):
             try:
                 PLAYER.load(self.path)
             except Exception as e:
-                self.lb_hint.setText(f"试听加载失败：{e}")
+                self.lb_hint.setText(t("试听加载失败：{a}", a=e))
                 return
             self._pos = self.a
             PLAYER.seek(self.a)

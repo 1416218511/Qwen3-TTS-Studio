@@ -5,10 +5,11 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -19,7 +20,10 @@ from .theme import C, THEME_SIGNAL
 from .voices import SPEECH_LANGS, Sample, Voice, VoiceLib
 from .widgets import Card, Combo, PLAYER, fmt_time, glyph_icon, label
 
-PAGE_SIZE = 4
+PAGE_SIZE = 6          # 一页 6 个：一行 2 个 × 三行
+ROWS = 3               # 固定三行（数量不足也占位，面板高度不跟着变）
+COLS = 2
+CARD_ROW_H = 86        # 每行卡片固定高度
 
 
 def mini_button(kind: str, color: str, tip: str, slot) -> QPushButton:
@@ -36,8 +40,33 @@ def mini_button(kind: str, color: str, tip: str, slot) -> QPushButton:
 def lang_display(code: str) -> str:
     for disp, val in SPEECH_LANGS:
         if val == code:
-            return disp
+            return tr(disp)
     return code or "Auto"
+
+
+# 固化来源 → 角标（点色沿用软件自身色板：青绿 / 青蓝 / 次级灰）
+SRC_COLORS = {"声音设计": "accent", "精品音色": "accent2", "语音克隆": "sub"}
+SRC_FALLBACK = "导入"
+_PREFIX_RE = re.compile(
+    r"^(?:种子\s*\d+\s*·\s*(?:声音设计|精品音色|语音克隆)\s*[｜|]\s*"
+    r"|种子\s*\d+\s*·\s*"
+    r"|(?:声音设计|精品音色|语音克隆)\s*[｜|]\s*)")
+
+
+def source_text(v) -> str:
+    s = str(getattr(v, "source", "") or "").strip()
+    return s if s else SRC_FALLBACK
+
+
+def _short(text: str, limit: int) -> str:
+    """卡片里的长文本按字数截断：两列并排时不会把卡片撑宽，也不会半字崩掉。"""
+    s = (text or "").strip()
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def clean_desc(v) -> str:
+    """去掉固化时拼在描述前的「种子 x · 来源 ｜」，这些信息改用角标显示。"""
+    return _PREFIX_RE.sub("", (v.desc or "").strip()).strip()
 
 
 # ---------------------------------------------------------------- 声音卡片
@@ -62,21 +91,40 @@ class VoiceCard(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(6)
-        self.lb_name = QLabel(voice.name or "未命名")
+        self.lb_name = QLabel(_short(voice.name or "未命名", 12))
         self.lb_name.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
         top.addWidget(self.lb_name)
         top.addStretch(1)
+
+        # 来源角标：这张卡是从哪个模块固化出来的
+        src = source_text(voice)
+        dot = C[SRC_COLORS.get(src, "sub2")]
+        self.lb_src = QLabel(f'<span style="color:{dot}">●</span>'
+                             f'<span style="color:{C["sub"]}"> {src}</span>')
+        self.lb_src.setTextFormat(Qt.RichText)
+        self.lb_src.setStyleSheet(
+            f"background: {C['card']}; border: 1px solid {C['line']}; border-radius: 8px;"
+            " padding: 1px 7px; font-size: 10.5px;")
+        tip = f"来源：{src}"
+        if voice.seed:
+            tip += f" · 种子 {voice.seed}"
+        if voice.quality:
+            tip += " · " + (tr("ICL 高质量") if voice.quality == "icl" else tr("x-vector 快"))
+        tip += "\n套用后走克隆模型，换任何文本都是这个人"
+        self.lb_src.setToolTip(tip)
+        top.addWidget(self.lb_src)
+
         self.lb_lang = QLabel(lang_display(voice.lang))
-        self.lb_lang.setStyleSheet(
-            f"color: {C['accent']}; border: 1px solid {C['accent_dim']}; border-radius: 8px;"
-            " padding: 1px 6px; font-size: 10.5px; background: transparent;")
+        self.lb_lang.setObjectName("langPill")
         top.addWidget(self.lb_lang)
         v.addLayout(top)
 
-        desc = voice.brief()
-        self.lb_desc = QLabel(desc[:22] + ("…" if len(desc) > 22 else ""))
-        self.lb_desc.setStyleSheet(f"color: {C['sub']}; font-size: 11.5px; background: transparent;")
-        v.addWidget(self.lb_desc)
+        desc = clean_desc(voice) or (voice.main_sample.text.strip()[:28] if voice.main_sample else "")
+        if desc:
+            self.lb_desc = QLabel(desc[:18] + ("…" if len(desc) > 18 else ""))
+            self.lb_desc.setToolTip(desc)
+            self.lb_desc.setObjectName("voiceLine")
+            v.addWidget(self.lb_desc)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(6)
@@ -85,11 +133,13 @@ class VoiceCard(QFrame):
         meta = (tr("voice.meta", "{a} · {b} 个样本", a=dur, b=n) if n != 1
                 else tr("voice.meta1", "{a} · 1 个样本", a=dur))
         self.lb_meta = QLabel(meta)
-        self.lb_meta.setStyleSheet(f"color: {C['sub2']}; font-size: 11px; background: transparent;")
+        self.lb_meta.setObjectName("tiny")
+        if voice.seed:
+            self.lb_meta.setToolTip(tr("种子 {a}", a=voice.seed))
         bottom.addWidget(self.lb_meta)
         if active:
             inuse = QLabel(tr("voice.inUse", "使用中"))
-            inuse.setStyleSheet(f"color: {C['accent']}; font-size: 11px; background: transparent;")
+            inuse.setObjectName("tinyAcc")
             bottom.addWidget(inuse)
         bottom.addStretch(1)
         self.btn_play = mini_button("play", C["sub"], "试听主样本", self._on_play)
@@ -100,6 +150,13 @@ class VoiceCard(QFrame):
         for b in (self.btn_play, self.btn_edit, self.btn_del):
             bottom.addWidget(b)
         v.addLayout(bottom)
+
+        # 卡片是两列并排，会被压窄：名字这类关键信息照常显示，长描述不参与最小宽度博弈，
+        # 由 minimumSizeHint() 给一个 300 的底线兜住，别让长文本把整页顶宽、右侧被裁。
+
+    def minimumSizeHint(self):
+        # 只冻结最小宽度：实际宽度由布局拉伸决定，正常窗口下文字照常完整显示
+        return QSize(260, super().minimumSizeHint().height())
 
     def _style(self):
         border = C["accent"] if self.active else C["line"]
@@ -134,12 +191,12 @@ class VoicesPanel(Card):
 
         head = QHBoxLayout()
         head.setSpacing(8)
-        head.addWidget(label(tr("voice.title", "我的声音"), "label"))
+        head.addWidget(label(tr("voice.title", "克隆预设"), "cardTitle"))
         self.lb_count = label("", "tiny")
         head.addWidget(self.lb_count)
         head.addStretch(1)
         self.btn_new = QPushButton(tr("voice.new", "+ 新建声音"))
-        self.btn_new.setObjectName("ghost")
+        self.btn_new.setObjectName("ghostSm")
         self.btn_new.setCursor(Qt.PointingHandCursor)
         self.btn_new.setFixedHeight(30)
         self.btn_new.clicked.connect(self.createRequested.emit)
@@ -152,13 +209,29 @@ class VoicesPanel(Card):
         self.box.addLayout(head)
 
         holder = QWidget()
+        holder.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.grid = QGridLayout(holder)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(10)
         self.grid.setVerticalSpacing(10)
-        self.grid.setColumnStretch(0, 1)
-        self.grid.setColumnStretch(1, 1)
+        for c in range(COLS):
+            self.grid.setColumnStretch(c, 1)
+        # 三行固定高度：卡片多少都不改面板高度，避免列表长短带着整页跳
+        for r in range(ROWS):
+            self.grid.setRowMinimumHeight(r, CARD_ROW_H)
+            self.grid.setRowStretch(r, 1)
+        holder.setFixedHeight(ROWS * CARD_ROW_H + (ROWS - 1) * self.grid.verticalSpacing())
+        self.holder = holder
         self.box.addWidget(holder)
+
+        # 空库虚线占位：只建一次，靠显隐切换，避免每次重建都塞一个新按钮进布局
+        self.empty_ph = QPushButton(tr("voice.emptyBtn", "＋ 存一个新声音（3~15 秒参考音频）"))
+        self.empty_ph.setObjectName("ghostDashed")
+        self.empty_ph.setMinimumHeight(92)
+        self.empty_ph.setCursor(Qt.PointingHandCursor)
+        self.empty_ph.clicked.connect(self.createRequested.emit)
+        self.empty_ph.hide()
+        self.box.addWidget(self.empty_ph)
 
         self.lb_empty = label(tr("voice.empty", "还没有声音，先把一段参考音频存进来。"), "tiny")
         self.lb_empty.setWordWrap(True)
@@ -183,6 +256,7 @@ class VoicesPanel(Card):
         tip = label(tr("voice.hint", "点卡片即套用：参考音频、参考文本、语言一次填好。"), "tiny")
         tip.setWordWrap(True)
         self.box.addWidget(tip)
+        self.box.addStretch(1)      # 卡片区不拉伸，多出来的高度留在底部（我的音色页整页很高）
 
         THEME_SIGNAL.changed.connect(self._on_theme)
         self.refresh()
@@ -205,7 +279,7 @@ class VoicesPanel(Card):
         pages = max(1, (len(self._voices) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.page = max(0, min(self.page, pages - 1))
         self.lb_count.setText(tr("voice.count", "{a} 个", a=len(self._voices)))
-        self.lb_empty.setVisible(not self._voices)
+        self.lb_empty.setVisible(False)      # 空库改用虚线占位块，不再重复一句提示
         self._rebuild()
 
     def _rebuild(self):
@@ -219,10 +293,18 @@ class VoicesPanel(Card):
         chunk = voices[start:start + PAGE_SIZE]
         for i, v in enumerate(chunk):
             card = VoiceCard(v, v.id == self.active_id)
+            card.setFixedHeight(CARD_ROW_H)
             card.clicked.connect(self.applyRequested.emit)
             card.editClicked.connect(self.editRequested.emit)
             card.deleteClicked.connect(self.deleteRequested.emit)
-            self.grid.addWidget(card, i // 2, i % 2)
+            self.grid.addWidget(card, i // COLS, i % COLS)
+        self.holder.setVisible(bool(voices))
+
+        if not voices:
+            # 空库时给一块虚线占位，别让整页空着
+            self.empty_ph.show()
+        else:
+            self.empty_ph.hide()
 
         pages = max(1, (len(voices) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.lb_page.setText(f"{self.page + 1} / {pages}")
@@ -262,7 +344,7 @@ class VoiceDialog(QDialog):
 
         root.addWidget(label(tr("voice.edit", "编辑声音") if voice else tr("voice.create", "新建声音"), "h1"))
         root.addWidget(label(tr("voice.editDesc", "更新这个声音的档案和样本。")
-                             if voice else "把参考音频、参考文本和语言存成一个声音，以后点一下就套用。", "sub"))
+                             if voice else tr("把参考音频、参考文本和语言存成一个声音，以后点一下就套用。"), "sub"))
         root.addSpacing(8)
 
         cols = QHBoxLayout()
@@ -307,7 +389,7 @@ class VoiceDialog(QDialog):
 
         rv.addWidget(label(tr("voice.name", "名称"), "label"))
         self.ed_name = QLineEdit(voice.name if voice else "")
-        self.ed_name.setPlaceholderText("例如：舌尖美食 · 男声")
+        self.ed_name.setPlaceholderText(tr("例如：舌尖美食 · 男声"))
         rv.addWidget(self.ed_name)
         rv.addSpacing(4)
 
@@ -315,14 +397,14 @@ class VoiceDialog(QDialog):
         self.ed_desc = QPlainTextEdit(voice.desc if voice else "")
         self.ed_desc.setObjectName("textArea")
         self.ed_desc.setFixedHeight(92)
-        self.ed_desc.setPlaceholderText("例如：纪录片旁白腔，用在中餐介绍里")
+        self.ed_desc.setPlaceholderText(tr("例如：纪录片旁白腔，用在中餐介绍里"))
         rv.addWidget(self.ed_desc)
         rv.addSpacing(4)
 
         rv.addWidget(label(tr("voice.lang", "语言"), "label"))
         self.cmb_lang = Combo()
         for disp, val in SPEECH_LANGS:
-            self.cmb_lang.addItem(disp, val)
+            self.cmb_lang.addItem(tr(disp), val)
         cur = (voice.lang if voice else lang) or "Auto"
         idx = self.cmb_lang.findData(cur)
         self.cmb_lang.setCurrentIndex(max(0, idx))
@@ -385,7 +467,7 @@ class VoiceDialog(QDialog):
             self.sample_box.addWidget(self._make_row(i, s, i == main_idx))
 
         if not self.samples:
-            hint = label("点下面「添加样本」选一段 3~15 秒的人声。", "tiny")
+            hint = label(tr("点下面「添加样本」选一段 3~15 秒的人声。"), "tiny")
             hint.setWordWrap(True)
             self.sample_box.addWidget(hint)
         self.sample_box.addWidget(self.btn_add)
@@ -403,7 +485,7 @@ class VoiceDialog(QDialog):
     def _mark_main(self):
         cur = self.cmb_main.currentIndex()
         for i, lb in enumerate(getattr(self, "_num_labels", [])):
-            lb.setText(f"#{i + 1}" + ("  主" if i == cur else ""))
+            lb.setText(f"#{i + 1}" + (tr("  主") if i == cur else ""))
 
     def _main_file(self) -> str:
         if self.voice and self.voice.main:
@@ -435,7 +517,7 @@ class VoiceDialog(QDialog):
         ed.setPlaceholderText(tr("voice.textPh", "这段音频里说的话（可选，填了更像真人）"))
         ed.textChanged.connect(lambda e=ed, item=s: item.__setitem__("text", e.toPlainText()))
         top.addWidget(ed, 1)
-        num = QLabel(f"#{idx + 1}" + ("  主" if is_main else ""))
+        num = QLabel(f"#{idx + 1}" + (tr("  主") if is_main else ""))
         num.setStyleSheet(f"color: {C['sub2']}; font-size: 10.5px; background: transparent;")
         top.addWidget(num, 0, Qt.AlignTop)
         self._num_labels.append(num)

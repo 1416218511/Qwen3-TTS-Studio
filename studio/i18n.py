@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+from .i18n_zh2x import TABLES as _ZH2X
+
 LANGS = [
     ("简体中文", "zh"),
     ("English", "en"),
@@ -334,7 +336,7 @@ _EXTRA = {
         "page.about.desc": "Version, features and author",
         "btn.chooseFile": "Choose file",
 
-        "voice.title": "My voices",
+        "voice.title": "Clone presets",
         "voice.count": "{a} saved",
         "voice.new": "+ New voice",
         "voice.import": "Import audio",
@@ -377,7 +379,7 @@ _EXTRA = {
         "page.about.desc": "버전, 기능 및 제작자",
         "btn.chooseFile": "파일 선택",
 
-        "voice.title": "내 음성",
+        "voice.title": "복제 프리셋",
         "voice.count": "{a} 개",
         "voice.new": "+ 새 음성",
         "voice.import": "오디오 가져오기",
@@ -409,7 +411,7 @@ _EXTRA = {
         "page.about.desc": "バージョン、機能、作者",
         "btn.chooseFile": "ファイルを選択",
 
-        "voice.title": "マイボイス",
+        "voice.title": "クローンプリセット",
         "voice.count": "{a} 件",
         "voice.new": "+ 新しい声",
         "voice.import": "音声を取り込む",
@@ -441,7 +443,7 @@ _EXTRA = {
         "page.about.desc": "Версия, возможности и автор",
         "btn.chooseFile": "Выбрать файл",
 
-        "voice.title": "Мои голоса",
+        "voice.title": "Пресеты клона",
         "voice.count": "{a} шт.",
         "voice.new": "+ Новый голос",
         "voice.import": "Импорт аудио",
@@ -478,18 +480,71 @@ def get_lang() -> str:
     return _current
 
 
-def t(key: str, zh: str, **kw) -> str:
-    """取当前语言文案：中文直接用传入的原文，其它语言查表，缺项回退中文。"""
+def _zh_lookup(lang: str, zh: str):
+    tbl = _ZH2X.get(lang) or {}
+    return tbl.get(zh) or None
+
+
+def _resolve(zh: str) -> str:
+    """原文查表：目标语言 → 英文 → 原文（绝不让中文直接跳进外文界面）。"""
+    for lang in (_current, "en"):
+        if lang == "zh":
+            continue
+        hit = _zh_lookup(lang, zh)
+        if hit:
+            return hit
+    return zh
+
+
+def t(key: str, zh: str | None = None, **kw) -> str:
+    """取当前语言文案。
+
+    两种写法都支持：
+      t("中文原文")             —— 原文即键，查「原文 → 译文」表
+      t("nav.design", "声音设计") —— 旧写法，先查 key 表，缺项再按原文查，最后回退原文
+    """
+    raw = key if zh is None else zh
     if _current == "zh":
-        text = zh
+        text = raw
     else:
-        text = _STR.get(_current, {}).get(key, zh)
+        text = None
+        if zh is not None:
+            text = _STR.get(_current, {}).get(key)
+        if not text:
+            text = _resolve(raw)
     if kw:
         try:
             return text.format(**kw)
         except Exception:
             return text
     return text
+
+
+def tdata(v: str) -> str:
+    """显示内部数据值（模式名 / 状态名，中文存储）时用：等价 t(v)。"""
+    return t(v) if v else v
+
+
+def meta_line(text: str) -> str:
+    """重排「声音设计 · 默认音色 · 自动 · 47 字」这类中文数据串。
+
+    内部数据保持中文，只在显示时按「 · 」分段翻译，数字 + 字单独处理。
+    """
+    if not text or _current == "zh":
+        return text
+    import re as _re
+    out = []
+    for part in text.split(" · "):
+        m = _re.match(r"^(\d+)\s*字$", part)
+        if m:
+            out.append(t("{a} 字", a=m.group(1)))
+            continue
+        m2 = _re.match(r"^已重试\s*(\d+)\s*次$", part)
+        if m2:
+            out.append(t("已重试 {a} 次", a=m2.group(1)))
+            continue
+        out.append(t(part))
+    return " · ".join(out)
 
 
 def font_family() -> str:

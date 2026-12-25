@@ -12,14 +12,15 @@ from typing import Optional
 
 import numpy as np
 from PySide6.QtCore import Qt, QEvent, QObject, QPointF, QRectF, QSize, QThread, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QIcon, QImage, QLinearGradient, QPainter,
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPalette, QPen, QPixmap)
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QListView, QPushButton, QSlider, QSizePolicy, QStyle,
                                QStyledItemDelegate, QVBoxLayout, QWidget)
 
-from .theme import C, THEME_SIGNAL
+from .theme import C, THEME_SIGNAL, EXPORT_STYLE, is_light
 from .engine import Engine, log, probe_duration
+from .i18n import t
 
 
 # ------------------------------------------------------------------ 图标绘制
@@ -126,6 +127,52 @@ def draw_glyph(p: QPainter, kind: str, rect: QRectF, color: QColor):
         p.setPen(Qt.NoPen)
         for x, h in ((5, 6), (9, 12), (13, 16), (17, 9)):
             p.drawRoundedRect(QRectF(x, 12 - h / 2, 2.4, h), 1.2, 1.2)
+    elif kind == "lockwave":
+        # 方案 A：挂锁 + 内部声波（锁住这个音色）
+        path = QPainterPath()
+        path.moveTo(8.2, 10.8)
+        path.lineTo(8.2, 8.6)
+        path.arcTo(QRectF(8.2, 4.8, 7.6, 7.6), 180, -180)
+        path.lineTo(15.8, 10.8)
+        p.drawPath(path)
+        p.drawRoundedRect(QRectF(5.0, 10.6, 14.0, 9.0), 2.6, 2.6)
+        p.setBrush(QBrush(color))
+        p.setPen(Qt.NoPen)
+        for x, h in ((8.9, 4.2), (12.0, 6.2), (15.1, 4.2)):
+            p.drawRoundedRect(QRectF(x - 1.0, 15.1 - h, 2.0, h), 1.0, 1.0)
+    elif kind == "sealwave":
+        # 方案 B：印章 + 中央声波（封存成档）
+        p.drawEllipse(QRectF(4.4, 3.8, 15.2, 15.2))
+        p.setBrush(QBrush(color))
+        p.setPen(Qt.NoPen)
+        for x, h in ((9.4, 4.0), (12.0, 6.6), (14.6, 4.0)):
+            p.drawRoundedRect(QRectF(x - 1.0, 11.4 - h / 2, 2.0, h), 1.0, 1.0)
+        p.setPen(QPen(color, 1.8, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(8.4, 21.0), QPointF(15.6, 21.0))
+    elif kind == "voiceprint":
+        # 方案 C：声纹（中心点 + 两侧弧）
+        p.setBrush(QBrush(color))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QRectF(10.2, 10.2, 3.6, 3.6))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(color, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for r in (5.4, 8.8):
+            box = QRectF(12 - r, 12 - r, 2 * r, 2 * r)
+            p.drawArc(box, -56 * 16, 112 * 16)
+            p.drawArc(box, 124 * 16, 112 * 16)
+    elif kind == "pin":
+        # 音色固化：大头钉（帽 / 颈 / 盘 / 针），整体斜置 25°，与参考图同款造型
+        p.save()
+        p.translate(12, 12)
+        p.rotate(-25)
+        p.translate(-12, -12)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(color))
+        p.drawRoundedRect(QRectF(6.5, 2.9, 11.0, 3.4), 1.7, 1.7)
+        p.drawPath(_poly([(8.8, 5.9), (15.2, 5.9), (14.0, 12.2), (10.0, 12.2)]))
+        p.drawEllipse(QRectF(6.8, 10.4, 10.4, 4.3))
+        p.drawPath(_poly([(11.1, 13.4), (12.9, 13.4), (12.0, 21.8)]))
+        p.restore()
     elif kind == "gear":
         p.drawEllipse(QRectF(8.5, 8.5, 7, 7))
         for i in range(8):
@@ -178,6 +225,11 @@ def draw_glyph(p: QPainter, kind: str, rect: QRectF, color: QColor):
         p.drawRoundedRect(QRectF(3.6, 6.2, 16.8, 11.6), 2.4, 2.4)
         p.drawLine(QPointF(6.6, 10.0), QPointF(15.2, 10.0))
         p.drawLine(QPointF(6.6, 13.4), QPointF(12.6, 13.4))
+    elif kind == "queue":
+        # 任务队列：三行「状态点 + 文本条」，18px 下仍能看出是列表
+        for i, y in enumerate((6.8, 12.0, 17.2)):
+            p.drawEllipse(QRectF(4.0, y - 1.2, 2.4, 2.4))
+            p.drawLine(QPointF(8.8, y), QPointF(19.4 if i != 1 else 17.6, y))
     p.restore()
 
 
@@ -382,6 +434,9 @@ class Player(QObject):
     stateChanged = Signal(bool)
     positionChanged = Signal(float)
     finished = Signal()
+    # 哪条音频被「点到」了（拖波形换位置也算）：暂停态再拖不会有 stateChanged，
+    # 光靠 stateChanged 会让列表的高亮留在上一条，所以另外发一路。
+    pathTouched = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -471,6 +526,8 @@ class Player(QObject):
         chunk = np.ascontiguousarray(self.data[int(pos * self.sr):], dtype=np.float32)
         self._audio().post(("play", token, chunk, self.sr))
         self.stateChanged.emit(True)
+        if self.path:
+            self.pathTouched.emit(str(self.path))
 
     def _stop_stream(self):
         """请音频线程停掉当前流（不在这里直接调用 sounddevice）。"""
@@ -512,6 +569,8 @@ class Player(QObject):
         else:
             self._pos = sec
             self.positionChanged.emit(sec)
+            if self.path:
+                self.pathTouched.emit(str(self.path))
 
 
 PLAYER = Player()
@@ -590,6 +649,66 @@ RECORDER = Recorder()
 
 
 # ------------------------------------------------------------------ 波形
+class PlayDot(QPushButton):
+    """圆形播放/暂停钮（候选卡用）：淡底圆 + 主题色三角；播放中两竖、圆底转淡青。
+
+    底色固定用中性 chip（卡片本身就是白底/主题底），不跟着「已采用」变白，
+    否则白底卡上的圆钮会整圈看不见。
+    """
+
+    def __init__(self, size: int = 40, parent=None):
+        super().__init__(parent)
+        self._playing = False
+        self.setObjectName("playDot")
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        THEME_SIGNAL.changed.connect(lambda _m: self.update())
+
+    def set_playing(self, on: bool):
+        on = bool(on)
+        if on != self._playing:
+            self._playing = on
+            self.update()
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self._playing:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["accent_dim"]))
+        else:
+            # 白底卡上 chip 底几乎看不见，用主题色的淡填充 + 半透明描边
+            fill = QColor(C["accent"])
+            fill.setAlpha(40 if self.underMouse() else 24)
+            edge = QColor(C["accent"])
+            edge.setAlpha(90 if self.underMouse() else 64)
+            p.setPen(QPen(edge, 1))
+            p.setBrush(fill)
+        p.drawEllipse(r)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(C["accent"]))
+        cx, cy = r.center().x(), r.center().y()
+        if self._playing:
+            bw, bh, gap = 3.4, 12.0, 4.6
+            p.drawRoundedRect(QRectF(cx - gap / 2 - bw, cy - bh / 2, bw, bh), 1.3, 1.3)
+            p.drawRoundedRect(QRectF(cx + gap / 2, cy - bh / 2, bw, bh), 1.3, 1.3)
+        else:
+            w, h = 11.0, 13.0
+            p.drawPath(_poly([(cx - w / 2 + 1.2, cy - h / 2),
+                              (cx - w / 2 + 1.2, cy + h / 2),
+                              (cx + w / 2 + 1.2, cy)]))
+
+
 class Waveform(QWidget):
     seeked = Signal(float)
 
@@ -601,7 +720,7 @@ class Waveform(QWidget):
         self._peaks: Optional[np.ndarray] = None
         self._duration = 0.0
         self._pos = 0.0
-        self._placeholder = "尚未生成音频"
+        self._placeholder = t("尚未生成音频")
         self._accent_override: Optional[QColor] = None
         THEME_SIGNAL.changed.connect(lambda _m: self.update())
 
@@ -642,6 +761,11 @@ class Waveform(QWidget):
         self._accent_override = QColor(color)
         self.update()
 
+    def set_bare(self, on: bool = True):
+        """裸绘：不画自带底板与描边，波形直接压在外层自备的底色上。"""
+        self._bare = bool(on)
+        self.update()
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if self._peaks is not None:
@@ -656,11 +780,12 @@ class Waveform(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(r, 10, 10)
-        p.fillPath(path, QColor(C["wave_bg"]))
-        p.setPen(QPen(QColor(C["line"]), 1))
-        p.drawPath(path)
+        if not getattr(self, "_bare", False):
+            path = QPainterPath()
+            path.addRoundedRect(r, 10, 10)
+            p.fillPath(path, QColor(C["wave_bg"]))
+            p.setPen(QPen(QColor(C["line"]), 1))
+            p.drawPath(path)
 
         if self._peaks is None or self._duration <= 0:
             p.setPen(QColor(C["sub2"]))
@@ -786,6 +911,282 @@ class RangeBar(QWidget):
 
 
 # ------------------------------------------------------------------ 通用
+class DragGhost(QWidget):
+    """拖动列表行时跟着鼠标的长条悬浮窗。
+
+    不是整行原样截图（行是全宽的，贴在光标旁边会被挤在左边没法跟手），
+    而是这条素材的紧凑长条：左侧主题青竖条 + 名称 + 一行灰色说明，
+    多选整组搬时右上角带「×N」角标 —— 鼠标没松开就能看见正搬的是哪一条。
+    """
+
+    H = 56
+    MAX_W = 430
+    MIN_W = 240
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self._title = ""
+        self._meta = ""
+        self._badge = ""
+        self.setFixedHeight(self.H)
+        self.hide()
+
+    # --- 内容
+    @staticmethod
+    def _row_texts(row: QWidget) -> tuple:
+        texts = [lb.text().strip() for lb in row.findChildren(QLabel) if lb.text().strip()]
+        title = texts[0] if texts else ""
+        meta = texts[1] if len(texts) > 1 else ""
+        return title, meta
+
+    def set_from_row(self, row: QWidget, badge: str = ""):
+        title, meta = self._row_texts(row)
+        self.set_item(title, meta, badge)
+
+    def set_item(self, title: str, meta: str = "", badge: str = ""):
+        self._title, self._meta, self._badge = title or "", meta or "", badge
+        f = QFont(self.font())
+        f.setPixelSize(13)
+        f.setBold(True)
+        fm = QFontMetrics(f)
+        width = max(fm.horizontalAdvance(self._title), 120) + 30
+        if self._badge:
+            width += 42
+        self.setFixedSize(max(self.MIN_W, min(self.MAX_W, width)), self.H)
+        self.update()
+
+    def badge(self) -> str:
+        return self._badge
+
+    def title(self) -> str:
+        return self._title
+
+    # --- 绘制
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        # 阴影（几层渐隐圆角描边，深浅主题都压得住，不用 QGraphicsEffect）
+        p.setBrush(Qt.NoBrush)
+        for i in (4, 3, 2, 1):
+            shade = QColor(0, 0, 0)
+            shade.setAlphaF(0.05 if is_light() else 0.10)
+            p.setPen(QPen(shade, 1.4))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5 - i * 0.8, 1.5 + i * 0.7,
+                                                         -0.5 + i * 0.8, -0.5 + i * 0.7), 12, 12)
+
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, 11, 11)
+        # 悬浮窗底色要比列表行亮一档（深色 #1A212A / 浅色纯白），才看得出是「飘起来的」
+        p.setOpacity(0.97)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(C["card"] if is_light() else C["panel2"]))
+        p.drawPath(path)
+        # 左侧主题青竖条
+        p.save()
+        p.setClipPath(path)
+        p.setBrush(QColor(C["accent"]))
+        p.drawRect(QRectF(0, 0, 3.5, self.height()))
+        p.restore()
+        p.setOpacity(1.0)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(C["accent"]), 1))
+        p.drawPath(path)
+
+        right_pad = 74 if self._badge else 16
+        ft = QFont(self.font())
+        ft.setPixelSize(13)
+        ft.setBold(True)
+        p.setFont(ft)
+        p.setPen(QColor(C["text"]))
+        title_rect = QRectF(14, 8, self.width() - right_pad - 6, 20)
+        elided = p.fontMetrics().elidedText(self._title, Qt.ElideRight, int(title_rect.width()))
+        p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter, elided)
+
+        if self._meta:
+            f2 = QFont(self.font())
+            f2.setPixelSize(11)
+            p.setFont(f2)
+            p.setPen(QColor(C["sub2"]))
+            meta_rect = QRectF(14, 30, self.width() - right_pad - 6, 18)
+            p.drawText(meta_rect, Qt.AlignLeft | Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(self._meta, Qt.ElideRight, int(meta_rect.width())))
+
+        if self._badge:
+            f3 = QFont(self.font())
+            f3.setPixelSize(12)
+            f3.setBold(True)
+            p.setFont(f3)
+            tw = p.fontMetrics().horizontalAdvance(self._badge) + 16
+            br = QRectF(self.width() - tw - 10, (self.height() - 22) / 2, tw, 22)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["accent"]))
+            p.drawRoundedRect(br, 11, 11)
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(br, Qt.AlignCenter, self._badge)
+
+
+class RowWave(QWidget):
+    """列表行里的迷你波形：一排中性灰竖条，一眼看出这段音频的起伏。
+
+    - 深色主题用 #33404F（wave_base）、浅色用 #C4CEDC，只有「正在播到的那一段」
+      才上主题青，所以整页几十行也不会花。
+    - 点一下波形 = 从那个位置开始试听（seeked 发 0..1 的比例，页面去调 PLAYER）。
+    - 峰值由 wavecache 后台算好再塞进来；还没算好时画一排很淡的短刻度占位，
+      不会假装成「空白音频」。
+    """
+
+    seeked = Signal(float)
+
+    H = 30
+
+    def __init__(self, parent=None, height: int = None):
+        super().__init__(parent)
+        self._peaks: Optional[list] = None
+        self._ratio = 0.0
+        self._active = False
+        self.setFixedHeight(int(height or self.H))
+        self.setMinimumWidth(110)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(t("点一下从这里开始试听"))
+
+    # --- 数据
+    def set_peaks(self, peaks):
+        self._peaks = list(peaks) if peaks else None
+        self.update()
+
+    def peaks(self) -> Optional[list]:
+        return self._peaks
+
+    def has_data(self) -> bool:
+        return bool(self._peaks)
+
+    def set_progress(self, ratio: float, active: bool = True):
+        ratio = 0.0 if not active else max(0.0, min(1.0, float(ratio or 0.0)))
+        if abs(ratio - self._ratio) < 1e-4 and active == self._active:
+            return
+        self._ratio = ratio
+        self._active = bool(active)
+        self.update()
+
+    def progress(self) -> float:
+        return self._ratio if self._active else 0.0
+
+    # --- 交互
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.seeked.emit(max(0.0, min(1.0, e.position().x() / max(1, self.width()))))
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    # --- 绘制
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        mid = h / 2.0
+        base = QColor(C.get("rowwave") or C["wave_base"])
+        accent = QColor(C["accent"])
+
+        if not self._peaks:
+            # 占位：一排很淡的短刻度（不是一条平线，免得被当成静音）
+            ghost = QColor(base)
+            ghost.setAlphaF(0.35)
+            p.setPen(Qt.NoPen)
+            p.setBrush(ghost)
+            x = 1.0
+            while x < w - 1:
+                p.drawRoundedRect(QRectF(x, mid - 1.5, 2.0, 3.0), 1.0, 1.0)
+                x += 6.0
+            p.end()
+            return
+
+        peaks = list(self._peaks)
+        # 拉宽之后若每根竖条间距过大，波形会显得像虚线；按最长 8px 的间距抽稀
+        # （窗口内取最大值，起伏不会被抹平），窄行保持原样。
+        pitch = 8.0
+        if w / float(len(peaks)) > pitch:
+            n2 = max(1, int(w // pitch))
+            k = len(peaks) / float(n2)
+            thin = []
+            for i in range(n2):
+                a = int(i * k)
+                b = max(a + 1, int((i + 1) * k))
+                seg = peaks[a:b] or peaks[a:a + 1]
+                thin.append(max(seg))
+            peaks = thin
+
+        n = len(peaks)
+        step = w / float(n)
+        bar_w = max(1.3, step * 0.62)
+        maxh = h - 4.0
+        played_x = self._ratio * w
+        p.setPen(Qt.NoPen)
+        for i, v in enumerate(peaks):
+            bar_h = 2.0 + (max(0, min(100, int(v))) / 100.0) * maxh
+            x = i * step + (step - bar_w) / 2.0
+            if self._active and (x + bar_w) <= played_x:
+                p.setBrush(accent)
+            else:
+                p.setBrush(base)
+            p.drawRoundedRect(QRectF(x, mid - bar_h / 2.0, bar_w, bar_h),
+                              bar_w / 2.0, bar_w / 2.0)
+
+        if self._active and 0.0 < self._ratio < 1.0:
+            p.setPen(QPen(accent, 1.4))
+            p.drawLine(QPointF(played_x, 3.0), QPointF(played_x, h - 3.0))
+        p.end()
+
+
+class ElideLabel(QLabel):
+    """可收缩的省略号标签：宽度不够时按指定位置打省略号，不会把整行撑宽。"""
+
+    def __init__(self, text: str = "", mode=Qt.ElideRight, parent=None):
+        super().__init__(text, parent)
+        self._full = text
+        self._mode = mode
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setMinimumWidth(0)
+
+    def setText(self, text: str):                    # noqa: N802 (Qt 命名)
+        self._full = text or ""
+        self._apply()
+
+    def fullText(self) -> str:
+        return self._full
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._apply()
+
+    def _apply(self):
+        w = max(0, self.width() - 2)
+        fm = self.fontMetrics()
+        QLabel.setText(self, fm.elidedText(self._full, self._mode, w) if w > 0 else self._full)
+
+
+def play_at(path: str, frac: float = 0.0):
+    """点波形 = 从这一位置开始试听（全局只有一个 PLAYER，换文件先停旧的）。"""
+    try:
+        if PLAYER.path != str(path):
+            PLAYER.stop()
+            PLAYER.play(str(path))
+        dur = PLAYER.duration
+        if dur > 0:
+            PLAYER.seek(max(0.0, min(1.0, float(frac or 0.0))) * dur)
+    except Exception as e:
+        log(f"波形试听失败: {e}")
+
+
 class Card(QFrame):
     def __init__(self, parent=None, margins=(18, 16, 18, 16), spacing=12):
         super().__init__(parent)
@@ -966,8 +1367,8 @@ class AudioCard(Card):
 
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.lb_title = label("生成结果", "label")
-        self.lb_meta = label("生成后自动保存到作品库", "tiny")
+        self.lb_title = label(t("生成结果"), "cardTitle")
+        self.lb_meta = label(t("生成后自动保存到作品库"), "tiny")
         top.addWidget(self.lb_title)
         top.addWidget(self.lb_meta)
         top.addStretch(1)
@@ -979,7 +1380,7 @@ class AudioCard(Card):
 
         row = QHBoxLayout()
         row.setSpacing(10)
-        self.btn_play = icon_button("play", C["accent"], 15, "播放 / 暂停")
+        self.btn_play = icon_button("play", C["accent"], 15, t("播放 / 暂停"))
         self.btn_play.clicked.connect(self._toggle)
         self.btn_play.setEnabled(False)
         row.addWidget(self.btn_play)
@@ -988,20 +1389,17 @@ class AudioCard(Card):
         row.addWidget(self.lb_time)
         row.addStretch(1)
 
-        self.btn_save = QPushButton("另存为")
-        self.btn_save.setObjectName("ghost")
+        self.btn_save = QPushButton(t("另存为"))
+        self.btn_save.setObjectName("gradFill" if EXPORT_STYLE == "solid" else "gradTint")
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.clicked.connect(self._save_as)
 
-        self.btn_mp3 = QPushButton("导出 MP3")
-        self.btn_mp3.setObjectName("ghost")
+        self.btn_mp3 = QPushButton(t("导出"))
+        self.btn_mp3.setObjectName("gradFill")
         self.btn_mp3.setCursor(Qt.PointingHandCursor)
         self.btn_mp3.clicked.connect(self._export_mp3)
 
-        self.btn_folder = icon_button("folder", C["sub"], 16, "打开输出文件夹")
-        self.btn_folder.clicked.connect(self._open_folder)
-
-        for b in (self.btn_save, self.btn_mp3, self.btn_folder):
+        for b in (self.btn_save, self.btn_mp3):
             b.setEnabled(False)
             row.addWidget(b)
         self.box.addLayout(row)
@@ -1016,7 +1414,6 @@ class AudioCard(Card):
 
     def restyle(self):
         self._sync_icon()
-        self.btn_folder.setIcon(glyph_icon("folder", C["sub"], 16))
         self.wave.update()
 
     def set_toast(self, toast: Toast):
@@ -1028,17 +1425,17 @@ class AudioCard(Card):
         self.lb_meta.setText(meta)
         self.wave.set_audio(self.path)
         self._refresh_time()
-        for b in (self.btn_play, self.btn_save, self.btn_mp3, self.btn_folder):
+        for b in (self.btn_play, self.btn_save, self.btn_mp3):
             b.setEnabled(True)
         self._sync_icon()
 
     def clear(self):
         self.path = None
         self.wave.set_audio(None)
-        self.wave.set_placeholder("尚未生成音频")
-        self.lb_meta.setText("生成后自动保存到作品库")
+        self.wave.set_placeholder(t("尚未生成音频"))
+        self.lb_meta.setText(t("生成后自动保存到作品库"))
         self.lb_time.setText("00:00 / 00:00")
-        for b in (self.btn_play, self.btn_save, self.btn_mp3, self.btn_folder):
+        for b in (self.btn_play, self.btn_save, self.btn_mp3):
             b.setEnabled(False)
         self.btn_play.setIcon(glyph_icon("play", C["accent"], 15))
 
@@ -1092,21 +1489,18 @@ class AudioCard(Card):
             self._notify(f"保存失败：{e}")
 
     def _export_mp3(self):
+        """导出面板：WAV 24/16、FLAC 24、MP3 320/256/192，可选响度与采样率。"""
         if not self.path:
             return
         try:
-            mp3 = Engine.export_mp3(self.path)
-            self._notify(f"已导出 {Path(mp3).name}")
+            from .engine import Config
+            from .queue_ui import ExportDialog
+
+            dlg = ExportDialog(self.path, Config(), parent=self)
+            if dlg.exec() == QDialog.Accepted and dlg.out_path:
+                self._notify(f"已导出 {Path(dlg.out_path).name}")
         except Exception as e:
             self._notify(f"导出失败：{e}")
-
-    def _open_folder(self):
-        if not self.path:
-            return
-        try:
-            os.startfile(str(Path(self.path).parent))
-        except Exception as e:
-            self._notify(f"打开失败：{e}")
 
     def _notify(self, text: str):
         if self.toast:
@@ -1118,3 +1512,4 @@ class AudioCard(Card):
 def fmt_time(sec: float) -> str:
     sec = max(0.0, float(sec or 0))
     return f"{int(sec // 60):02d}:{int(sec % 60):02d}"
+
