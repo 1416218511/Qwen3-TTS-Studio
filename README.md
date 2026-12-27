@@ -94,7 +94,6 @@
 
 - 只替换 `studio` 里的 22 个源码文件，`config.json`、`voices`、作品、模型一律不动
 - 升级前自动备份到「文档\QwenTTS_升级备份\时间戳」；写完逐个比对 SHA-256，再用自带 python 编译检查，任何一步不通过自动回滚到升级前
-- macOS 同款：[QwenTTS_Updater_mac_20261227.zip](https://github.com/1416218511/Qwen3-TTS-Studio/releases/download/20261225/QwenTTS_Updater_mac_20261227.zip)，解压后双击 .app（首次打开请在 Finder 里右键 → 打开，授权一次即可）
 ## 系统要求
 
 - Windows 10（1809 及以上）/ 11，64 位
