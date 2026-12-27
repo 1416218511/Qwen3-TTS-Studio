@@ -90,11 +90,11 @@
 
 ### 只更新程序：0.34 MB 的升级向导
 
-已经装过旧版的不用重下 2.7 GB 整包。下载 `QwenTTS_升级向导_20261227.exe`，双击 → 自动找到已安装目录 → 点「开始升级」→ 十几秒完成。
+已经装过旧版的不用重下 2.7 GB 整包。下载 [QwenTTS_Updater_20261227.exe](https://github.com/1416218511/Qwen3-TTS-Studio/releases/tag/updater-20261227)，双击 → 自动找到已安装目录 → 点「开始升级」→ 十几秒完成。
 
 - 只替换 `studio` 里的 22 个源码文件，`config.json`、`voices`、作品、模型一律不动
 - 升级前自动备份到「文档\QwenTTS_升级备份\时间戳」；写完逐个比对 SHA-256，再用自带 python 编译检查，任何一步不通过自动回滚到升级前
-- macOS 同款：`QwenTTS_升级向导_mac_20261227.zip`，解压后双击 .app（首次打开请在 Finder 里右键 → 打开，授权一次即可）
+- macOS 同款：[QwenTTS_Updater_mac_20261227.zip](https://github.com/1416218511/Qwen3-TTS-Studio/releases/tag/updater-20261227)，解压后双击 .app（首次打开请在 Finder 里右键 → 打开，授权一次即可）
 ## 系统要求
 
 - Windows 10（1809 及以上）/ 11，64 位
